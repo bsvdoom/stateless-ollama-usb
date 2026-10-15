@@ -1,0 +1,19 @@
+[Unit]
+Description=Ollama server (models on the RAM disk)
+Documentation=https://github.com/ollama/ollama
+Requires=run-stateless.mount
+After=run-stateless.mount
+ConditionPathIsMountPoint=/run/stateless
+
+[Service]
+User=ollama
+Group=ollama
+EnvironmentFile=/etc/ollama/stateless.env
+Environment=HOME=/run/stateless/ollama
+ExecStartPre=+/usr/bin/install -d -o ollama -g ollama -m 0750 /run/stateless/ollama /run/stateless/ollama/models
+ExecStart=/usr/local/bin/ollama serve
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

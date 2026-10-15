@@ -1,16 +1,15 @@
 [Unit]
-Description=Download and warm gpt-oss:20b into RAM on every boot
-Requires=ollama-stack.service
-After=ollama-stack.service network-online.target
+Description=Download the configured model into RAM and warm it up (every boot)
+Requires=ollama.service
+After=ollama.service network-online.target
 Wants=network-online.target
 ConditionPathIsMountPoint=/run/stateless
 StartLimitIntervalSec=0
 
 [Service]
-Type=oneshot
-EnvironmentFile=-/etc/ollama/stateless.env
+# exec, not oneshot: a 14 GB download must not hold up boot completion
+Type=exec
 ExecStart=/usr/local/sbin/ollama-pull-model
-TimeoutStartSec=0
 Restart=on-failure
 RestartSec=15s
 

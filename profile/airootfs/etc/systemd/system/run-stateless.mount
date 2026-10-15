@@ -1,12 +1,13 @@
 [Unit]
-Description=RAM-only transient storage for Docker, containerd and Ollama
-Before=containerd.service docker.service ollama-stack.service
+Description=RAM disk for downloaded models (lost on reboot)
+Before=ollama.service
 
 [Mount]
 What=tmpfs
 Where=/run/stateless
 Type=tmpfs
-Options=rw,nosuid,nodev,mode=0750,size=22G
+# size is a ceiling, not a reservation; gpt-oss:20b needs ~14 GB
+Options=rw,nosuid,nodev,mode=0755,size=18G
 
 [Install]
 WantedBy=local-fs.target

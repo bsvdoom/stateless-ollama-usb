@@ -1,13 +1,15 @@
 #!/bin/sh
+# Download the configured model into the RAM disk (every boot), then warm it up.
+# Progress is printed as plain lines: stdout -> journal -> tty1 (ollama-console.service).
 set -eu
 
 STATE_DIR=/run/stateless
 ENV_FILE=/etc/ollama/stateless.env
-MODEL=${OLLAMA_MODEL:-gpt-oss:20b}
-WARMUP=${OLLAMA_WARMUP:-1}
+API=http://127.0.0.1:11434
+TAB=$(printf '\t')
 
 fail() {
-    echo "ollama-pull-model: ERROR: $*" >&2
+    echo "ERROR: $*" >&2
     exit 1
 }
 
@@ -15,30 +17,87 @@ fstype=$(findmnt -n -o FSTYPE --target "$STATE_DIR" 2>/dev/null || true)
 [ "$fstype" = "tmpfs" ] || fail "$STATE_DIR is not tmpfs; refusing to download to persistent storage"
 [ -r "$ENV_FILE" ] || fail "missing $ENV_FILE"
 set -a
-# shellcheck disable=SC1091
+# shellcheck disable=SC1090
 . "$ENV_FILE"
 set +a
-MODEL=${OLLAMA_MODEL:-gpt-oss:20b}
-WARMUP=${OLLAMA_WARMUP:-1}
 
-# Wait up to 10 minutes for the local Ollama server; never wait for a client request.
+# One-off override from the boot menu: ollama.model=NAME on the kernel command line
+for arg in $(cat /proc/cmdline); do
+    case "$arg" in ollama.model=*) OLLAMA_MODEL=${arg#ollama.model=} ;; esac
+done
+MODEL=${OLLAMA_MODEL:?OLLAMA_MODEL is not set}
+
+# Wait up to 10 minutes for the local server; never wait for a client request.
 i=0
-until docker exec ollama ollama list >/dev/null 2>&1; do
+until curl -fs -o /dev/null "$API/api/version" 2>/dev/null; do
     i=$((i + 1))
     [ "$i" -lt 300 ] || fail "Ollama API did not become ready in 10 minutes"
     sleep 2
 done
 
-echo "Pulling $MODEL into RAM-backed /root/.ollama ..."
-docker exec ollama ollama pull "$MODEL"
+gb() { printf '%d.%d' $(($1 / 1000000000)) $(($1 % 1000000000 / 100000000)); }
 
-if [ "$WARMUP" = "1" ]; then
-    echo "Warming model with a one-token request (64K context; keep-alive 120m) ..."
-    curl --fail --silent --show-error \
-      --connect-timeout 5 --max-time 900 \
-      --header 'Content-Type: application/json' \
-      --data-binary '{"model":"gpt-oss:20b","prompt":"Reply only with OK.","stream":false,"keep_alive":"120m","options":{"num_ctx":65536,"num_predict":1}}' \
-      http://127.0.0.1:11434/api/generate >/dev/null
+echo "pull $MODEL: starting download into RAM"
+# /api/pull streams JSON lines; turn them into tab-separated records for the loop below:
+#   S <status>   P <digest> <completed> <total>   E <error>
+jq -nc --arg m "$MODEL" '{model: $m, stream: true}' |
+curl -sN --data-binary @- "$API/api/pull" |
+jq --unbuffered -r '
+    if .error then "E\t\(.error)"
+    elif .total then "P\t\(.digest // "-")\t\(.completed // 0)\t\(.total)"
+    else "S\t\(.status)" end' |
+{
+    ok=0 layer="" last_t=0 last_c=0 done_layer="" prev_status=""
+    while IFS="$TAB" read -r kind a b c; do
+        case "$kind" in
+        E)
+            echo "pull $MODEL: ERROR: $a" >&2
+            exit 1
+            ;;
+        S)
+            [ "$a" = "$prev_status" ] || echo "pull $MODEL: $a"
+            prev_status=$a
+            [ "$a" = "success" ] && ok=1
+            ;;
+        P)
+            # small layers (license, params, template) are not worth a progress line
+            [ "$c" -ge 50000000 ] || continue
+            now=$(date +%s)
+            if [ "$a" != "$layer" ]; then
+                layer=$a last_t=$now last_c=$b
+                printf "pull %s: layer %.12s (%s GB)\n" "$MODEL" "${a#sha256:}" "$(gb "$c")"
+                continue
+            fi
+            if [ "$b" -ge "$c" ]; then
+                [ "$done_layer" = "$a" ] || echo "pull $MODEL: 100% $(gb "$c")/$(gb "$c") GB"
+                done_layer=$a
+            elif [ $((now - last_t)) -ge 5 ]; then
+                rate=$(((b - last_c) / (now - last_t)))
+                eta="?"
+                [ "$rate" -gt 0 ] && eta="$(((c - b) / rate / 60))m$(((c - b) / rate % 60))s"
+                echo "pull $MODEL: $((b * 100 / c))% $(gb "$b")/$(gb "$c") GB  $((rate / 1000000)) MB/s  ETA $eta"
+                last_t=$now last_c=$b
+            fi
+            ;;
+        esac
+    done
+    [ "$ok" = 1 ] || { echo "pull $MODEL: did not finish (network?) - will retry" >&2; exit 1; }
+}
+
+if [ "${OLLAMA_WARMUP:-1}" = "1" ]; then
+    echo "warm-up: loading $MODEL with num_ctx ${OLLAMA_CONTEXT_LENGTH:-65536} ..."
+    t0=$(date +%s)
+    jq -nc --arg m "$MODEL" --arg k "${OLLAMA_KEEP_ALIVE:-120m}" \
+        --argjson ctx "${OLLAMA_CONTEXT_LENGTH:-65536}" \
+        '{model: $m, prompt: "Reply only with OK.", stream: false, keep_alive: $k,
+          options: {num_ctx: $ctx, num_predict: 1}}' |
+        curl -sS --fail-with-body --max-time 1800 -H 'Content-Type: application/json' \
+            --data-binary @- "$API/api/generate" >/dev/null ||
+        fail "warm-up request failed"
+    echo "warm-up: done in $(($(date +%s) - t0))s"
+    curl -fsS "$API/api/ps" | jq -r '.models[] |
+        "loaded \(.name): \(.size / 1e8 | floor / 10) GB, \(.size_vram / 1e8 | floor / 10) GB on GPU" +
+        " (\(if .size > 0 then .size_vram * 100 / .size | floor else 0 end)%), context \(.context_length // "?")"'
 fi
 
-echo "Model $MODEL downloaded to RAM and warm-up finished."
+echo "ready: $MODEL is served on port 11434"
