@@ -66,7 +66,7 @@ profile/                     # archiso profile (trimmed from "baseline")
     etc/ollama/stateless.env
     etc/nftables.conf                                   (step 7)
     etc/systemd/network/20-ethernet.network             (DHCP + mDNS, from baseline)
-    etc/systemd/resolved.conf.d/archiso.conf            (mDNS, from baseline)
+    etc/systemd/resolved.conf.d/mdns.conf               (mDNS on, LLMNR off)
     etc/systemd/journald.conf.d/volatile.conf           (step 9)
     etc/systemd/logind.conf.d/consoles.conf             (no auto-VTs)
     etc/systemd/system/{ollama,ollama-model-pull,ollama-console,stateless-disable-swap}.service

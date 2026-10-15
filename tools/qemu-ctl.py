@@ -7,7 +7,9 @@
   qemu-ctl.py run 'CMD' [TIMEOUT]      run CMD in the root shell on the serial console
                                        (--direct mode); prints output, exits with CMD's status
   qemu-ctl.py runfile SCRIPT [TIMEOUT] same, for a local bash script (e.g. tests/guest/*.sh)
-  qemu-ctl.py quit                    power off the VM immediately
+  qemu-ctl.py quit                     power off the VM immediately
+
+Env: QEMU_VM=NAME selects a VM started with --name NAME (default: vm).
 """
 import base64
 import os
@@ -16,7 +18,9 @@ import socket
 import sys
 import time
 
-QDIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "qemu")
+# which VM (tools/test-qemu.sh --name); default "vm"
+QDIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cache", "qemu",
+                    os.environ.get("QEMU_VM", "vm"))
 MONITOR = os.path.join(QDIR, "monitor.sock")
 SERIAL = os.path.join(QDIR, "serial.sock")
 SERIAL_LOG = os.path.join(QDIR, "serial.log")

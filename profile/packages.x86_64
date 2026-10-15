@@ -12,6 +12,9 @@ nvidia-utils
 linux-firmware-intel
 linux-firmware-realtek
 
+# Firewall (only the Ollama API is reachable from the LAN)
+nftables
+
 # Tools used by the appliance scripts and for diagnostics on tty2
 jq
 less

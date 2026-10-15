@@ -8,13 +8,16 @@
 #               console=ttyS0 added; used for scripted checks via tools/qemu-ctl.py run
 #   --headless  no window; monitor + serial on unix sockets in cache/qemu/ (see qemu-ctl.py)
 #   --append    extra kernel arguments (--direct only)
-# Host ports: 127.0.0.1:11435 -> guest 11434 (Ollama), 127.0.0.1:2222 -> guest 22 (SSH)
+#   --name N    VM name (default: vm); runtime files in cache/qemu/N/, select it in
+#               qemu-ctl.py with QEMU_VM=N. Host port forwards only for the default VM.
+#   --lan K     add a 2nd NIC on a shared virtual LAN segment (UDP multicast, no root needed)
+#               with MAC 52:54:00:77:00:0K; VMs started with --lan see each other directly
+# Host ports (default VM): 127.0.0.1:11435 -> guest 11434 (Ollama), 127.0.0.1:2222 -> guest 22
 # Env: QEMU_MEM (default 12G), QEMU_CPUS (default 4)
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
-QDIR="$ROOT/cache/qemu"
-MODE=uefi HEADLESS=0 EXTRA=""
+MODE=uefi HEADLESS=0 EXTRA="" NAME=vm LAN=""
 while [ $# -gt 1 ]; do
   case "$1" in
     --uefi) MODE=uefi ;;
@@ -22,11 +25,14 @@ while [ $# -gt 1 ]; do
     --direct) MODE=direct ;;
     --headless) HEADLESS=1 ;;
     --append) EXTRA="$2"; shift ;;
+    --name) NAME="$2"; shift ;;
+    --lan) LAN="$2"; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 ISO=$(realpath -- "${1:?usage: $0 [options] ISO}")
+QDIR="$ROOT/cache/qemu/$NAME"
 mkdir -p "$QDIR"
 rm -f "$QDIR"/monitor.sock "$QDIR"/serial.sock "$QDIR"/serial.log
 
@@ -47,10 +53,11 @@ args=(
   -device qemu-xhci,id=xhci
   -drive "if=none,id=stick,format=raw,readonly=on,file=$ISO"
   -device "usb-storage,bus=xhci.0,drive=stick$([ "$MODE" = direct ] || echo ,bootindex=0)"
-  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:11435-:11434,hostfwd=tcp:127.0.0.1:2222-:22"
+  -nic "user,model=virtio-net-pci$([ "$NAME" != vm ] || echo ,hostfwd=tcp:127.0.0.1:11435-:11434,hostfwd=tcp:127.0.0.1:2222-:22)"
   -chardev "socket,id=ser0,path=$QDIR/serial.sock,server=on,wait=off,logfile=$QDIR/serial.log"
   -serial chardev:ser0
 )
+[ -z "$LAN" ] || args+=(-nic "socket,mcast=230.0.0.1:12377,model=virtio-net-pci,mac=52:54:00:77:00:0$LAN")
 
 case "$MODE" in
   uefi)
