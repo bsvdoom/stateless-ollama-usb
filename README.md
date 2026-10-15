@@ -114,12 +114,15 @@ ollama ps; nvidia-smi; nvtop; free -h; df -h /run/stateless
 - A modell és az Ollama minden adata a `/run/stateless` RAM-diszken van.
 - Nincs swap, nincs hibernálás, a napló csak RAM-ban van.
 - A belső lemezek meghajtói (`nvme`, `ahci`) le vannak tiltva, így a belső SSD/HDD
-  nem is látszik; a GPT alapú automatikus csatolás is ki van kapcsolva.
+  nem is látszik; a GPT alapú automatikus csatolás is ki van kapcsolva. Az `ahci` a
+  kernelbe van fordítva, ezért azt az `initcall_blacklist` tiltja (a `modprobe.blacklist`
+  csak modulokra hat).
 
 Kernel parancssor (mindkét boot menüben):
 
 ```
 copytoram=n systemd.gpt_auto=0 noresume modprobe.blacklist=nvme,ahci,nouveau
+initcall_blacklist=ahci_pci_driver_init
 nvidia-drm.modeset=1 quiet loglevel=3 systemd.show_status=error consoleblank=300
 ```
 

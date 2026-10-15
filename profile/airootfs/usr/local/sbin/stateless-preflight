@@ -30,10 +30,13 @@ if [ -z "$others" ]; then
 else
     warn "other disks visible (USB devices plugged in?): $(echo "$others" | tr '\n' ' ')"
 fi
-for m in nvme ahci; do
-    lsmod | grep -q "^$m " && bad "kernel module $m is loaded (internal disks reachable)" || ok "internal-disk driver $m not loaded"
+# ahci is built into the kernel (lsmod cannot show it): check for bound controllers instead
+for d in nvme ahci; do
+    bound=$(ls /sys/bus/pci/drivers/$d 2>/dev/null | grep -c '^0000:')
+    [ "$bound" = 0 ] && ok "internal-disk driver $d is not active" || bad "driver $d controls $bound controller(s): internal disks reachable"
 done
-mounted=$(findmnt -rno SOURCE,TARGET | awk -v b="$boot_dev" '$1 ~ /^\/dev\// && $1 != b {print $1 " on " $2}')
+# the live system's own root image is loop-mounted under /run/archiso; that one is expected
+mounted=$(findmnt -rno SOURCE,TARGET | awk -v b="$boot_dev" '$1 ~ /^\/dev\// && $1 != b && !($1 ~ /^\/dev\/loop/ && $2 ~ /^\/run\/archiso\//) {print $1 " on " $2}')
 [ -z "$mounted" ] && ok "no block device mounted except the boot stick" || bad "mounted: $(echo "$mounted" | tr '\n' ' ')"
 
 # --- GPU -----------------------------------------------------------------------

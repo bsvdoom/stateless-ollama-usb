@@ -15,8 +15,11 @@ done
 ok "root: $(findmnt -no SOURCE,FSTYPE /)"
 ok "boot medium: $(findmnt -no SOURCE,FSTYPE /run/archiso/bootmnt)"
 
-for m in nvme ahci nouveau; do
-  lsmod | grep -q "^$m " && bad "module $m loaded" || ok "module $m not loaded"
+case " $cmdline " in *" initcall_blacklist=ahci_pci_driver_init "*) ok "cmdline has initcall_blacklist=ahci_pci_driver_init" ;; *) bad "cmdline lacks ahci initcall_blacklist" ;; esac
+# ahci is built into the kernel, so lsmod cannot prove it is off: check bound controllers
+for d in nvme ahci nouveau; do
+  n=$(ls /sys/bus/pci/drivers/$d 2>/dev/null | grep -c '^0000:')
+  [ "$n" = 0 ] && ok "driver $d controls no device" || bad "driver $d controls $n device(s)"
 done
 
 [ "$(uname -n)" = ollama-usb ] && ok "hostname ollama-usb" || bad "hostname $(uname -n)"

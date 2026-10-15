@@ -40,7 +40,7 @@ target system has no Docker.
 ## Boot sequence on the target
 
 1. Boot loader → kernel cmdline:
-   `copytoram=n systemd.gpt_auto=0 noresume modprobe.blacklist=nvme,ahci,nouveau nvidia-drm.modeset=1 quiet loglevel=3 systemd.show_status=error consoleblank=300`
+   `copytoram=n systemd.gpt_auto=0 noresume modprobe.blacklist=nvme,ahci,nouveau initcall_blacklist=ahci_pci_driver_init nvidia-drm.modeset=1 quiet loglevel=3 systemd.show_status=error consoleblank=300`
    (`consoleblank=300`: display turns off after 5 min without a keypress; any key wakes it)
 2. Root = read-only erofs image (lzma) from the stick.
 3. `stateless-disable-swap.service`, `run-stateless.mount` (tmpfs, `size=18G`).
@@ -91,16 +91,20 @@ Removed: `Dockerfile`, `.dockerignore`, `rootfs/etc/docker`,
 
 ## Status (2026-10-15)
 
-All 12 steps are implemented. Steps 1–8 were built and verified in QEMU. The owner
-confirmed step 11 on the target machine with an ISO from the step-8 state: boots,
-uses the GPU, works well. The changes made after that are committed but not yet built
-or tested (only after an explicit "rebuild/test the iso"):
-- tty1 header with the API address and model state
-- default `num_predict` 24000 (the API behaviour was verified against Ollama 0.40.4)
-- display off after 5 min (`consoleblank=300`)
-- steps 9, 10 and 12 (hardening + preflight, size gate, README)
+All 12 steps are done. The owner confirmed step 11 on the target machine with an ISO
+from the step-8 state: boots, uses the GPU, works well.
 
-Also not measured yet on the target: RAM peak at 64K and a full 64K prompt.
+Final rebuild/test (QEMU, release + dev ISO), all checks pass: tests/guest step 3–9,
+LAN test with a second VM, dev SSH (key only), UEFI + BIOS boot, tty1 header,
+default `num_predict` 24000, display off after 5 min and back on with a key.
+Found and fixed in that run:
+- `ahci` is built into the LTS kernel, so `modprobe.blacklist` had no effect and an
+  internal SATA disk was visible → `initcall_blacklist=ahci_pci_driver_init`
+  (NVMe was blocked all along). Needs a check on the target: `lsblk` shows only the stick.
+- the header's own `/api/ps` polls flooded the tty1 log → filtered (LAN requests still shown)
+- preflight treated the live root's loop mount as foreign; tests used `lsmod` for a built-in driver
+
+Not measured on the target yet: RAM peak at 64K and a full 64K prompt.
 
 ## Steps
 
