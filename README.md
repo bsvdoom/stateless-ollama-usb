@@ -1,134 +1,167 @@
-# Stateless Ollama USB Appliance — projektváz
+# Stateless Ollama USB
 
-## Cél
+USB-ről induló, grafikus felület nélküli Linux, amely egy Ollama szervert futtat a
+helyi hálózaton. A modellt (alapból `gpt-oss:20b`) **minden indításkor letölti egy
+RAM-diszkre**; újraindítás után semmi nem marad meg. A gép belső lemezeit a rendszer
+nem is látja.
 
-Grafikus felület nélküli, USB-ről induló Linux-rendszer az alábbi célgépre:
+Célgép: Intel Core i5-9600F, NVIDIA RTX 5060 (8 GB), 32 GB RAM, 4 GB-os vagy nagyobb
+pendrive. Az ISO kb. 1,8 GB.
 
-- Intel Core i5-9600F
-- NVIDIA GeForce RTX 5060
-- 32 GB rendszermemória
-- 8 GB-os USB boot-adathordozó
-- Ollama Docker-konténerben, `gpt-oss:20b` modellel
-- 64K alapértelmezett kontextus, Flash Attention, Q8_0 KV-cache, egy párhuzamos kérés
-- A modell letöltése minden bootkor RAM-alapú tárhelyre, az Ollama indulását követően automatikusan
-- Opcionális automatikus modell-bemelegítés (egy minimális generálási kéréssel)
-- Nincs swap, nincs GUI, nincs automatikus belső meghajtó-csatolás
-- Újraindításkor a modell, Docker-tároló és futásidejű állapot elvész
-
-## Mi van ebben a csomagban?
-
-- `rootfs/`: fájlrendszer-overlay. A könyvtárstruktúra a célrendszer abszolút útvonalait képezi le; például `rootfs/etc/docker/daemon.json` célútvonala `/etc/docker/daemon.json`.
-- `Dockerfile`: konfigurációs overlay-image készítéséhez `FROM scratch` alapról. Ez **nem** bootolható Linux és nem helyettesíti a host rendszerindítását.
-- `tools/make-overlay-tar.sh`: overlay-tar készítése.
-- `tools/apply-overlay-to-staging-root.sh`: overlay másolása egy külön staging rootfs könyvtárba; a futó `/` célként tiltott.
-- `tools/create-ollama-image-archive.sh`: Ollama Docker-image tömörített archívumának készítése.
-- `tools/validate-package.sh`: alapvető szintaktikai és csomagellenőrzések.
-- `docs/BOOT-CMDLINE.txt`: kernel command-line tervezet a belső lemezek auto-felderítésének tiltásához.
-- `docs/ABSOLUTE_PATH_MANIFEST.md`: forrásfájl → célútvonal lista.
-
-**Ez a ZIP projektváz és konfigurációs csomag, nem kész bootolható ISO/IMG.** Nem tartalmaz Linux kernelt/initramfs-t, disztribúció rootfs-t, NVIDIA kernelmodult/drivercsomagot, NVIDIA Container Toolkitet, Docker Engine-t vagy kész Ollama Docker-image-et. Ezeket a boot-image építési szakaszban kell beépíteni. A Docker-image archívum szándékosan nincs a ZIP-be csomagolva.
-
-## Fő architektúra
-
-1. Egy minimalista, grafikus felület nélküli, célgépre épített Linux-image indul USB-ről.
-2. A boot-image `/etc/fstab` fájljában nincs belső blokk-eszközökre mutató csatolás. A kernel command line-ba `systemd.gpt_auto=0` kerül; a konkrét initramfs alapján külön ellenőrizendő az LUKS/LVM/RAID automatikus felderítésének letiltása is. A rendszerben nem lehet olyan automatikus diszkfelderítő szolgáltatás, amely belső meghajtókat csatol.
-3. A boot során létrejön egyetlen RAM-alapú `tmpfs`: `/run/stateless`, `size=22G` maximális mérettel. Ez **plafon, nem előre lefoglalt memória**.
-4. A Docker `data-root` és a containerd snapshot-tároló is ezen a tmpfs-en van. A containerd runtime-state `/run/containerd` alatt marad, amely normál rendszerben is RAM-alapú `/run`.
-5. Az Ollama adatai `/run/stateless/ollama` alatt vannak. A `gpt-oss:20b` letöltése a Docker konténer indulása után automatikusan elindul, nem vár első felhasználói API-kérésre.
-6. Sikeres letöltés után a szolgáltatás egy minimális generálással előre betölti a modellt a futtatási környezetbe. A keep-alive 120 perc.
-7. A leállításkor a konténer szabályosan leáll; a RAM-tár tartalma a következő rebootkor mindenképpen eltűnik.
-
-## Memóriaköltségvetés és korlátok
-
-A 32 GB RAM-os célgépen a `22G` tmpfs-korlát azért van, hogy a modellfájl és a Docker/containerd adatok ne foglalhassák el korlátlanul a memóriát. A 14 GB-os modellfájl RAM-ban tárolódik; a memóriába mmap-olt fájllapok nem szükségszerűen jelentenek egy második, teljes fájlméretű példányt, de futás közben további RAM kell a CPU-n futó súlyoknak, KV-cache-nek, runtime puffereknek és a rendszernek. Emiatt a tényleges fogyasztást a célgépen mérni kell.
-
-A 64K kontextus, `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_NUM_PARALLEL=1` beállítások kiindulópontok, nem memória-garanciák. A teljes modell nem garantált, hogy teljes egészében a 8 GB-os RTX 5060 VRAM-jába fér; az Ollama részleges GPU-offloadot használhat. Ellenőrzendő: `nvidia-smi`, `docker exec ollama ollama ps`, `free -h`, `df -h /run/stateless`.
-
-A tmpfs tartalmának swapra írása ellen a terv rendszer-szinten tiltja a swap használatát (`swapoff -a`), és nem konfigurál swapot az image-ben. A végleges kernel/initramfs és bootloader konfigurációban ne legyen hibernációs/resume cél sem.
-
-## 8 GB-os USB: fontos kapacitáskockázat
-
-A modell nem kerül az USB-re; minden induláskor újra letöltődik. Viszont az USB-n el kell férnie a minimalista boot-image-nek és egy előre becsomagolt Ollama Docker-image-nek, különben a Docker nem tud hálózat nélkül indulni. A 8 GB-os eszköz kapacitása szűk lehet a Linux, NVIDIA driverkomponensek és Ollama image együttesének; a végső, tömörített image méretét meg kell mérni. A modellletöltéshez boot után működő hálózat/internet kell.
-
-A konténer image-et a boot-image összeállításakor a következő helyre kell létrehozni, majd tömöríteni:
-
-`/usr/share/stateless-ollama/ollama-image.tar.zst`
-
-Ez a futtatási script által elvárt, **a célrendszer csak olvasható alapképén** lévő fájl. Nem kerül a RAM-diskre tárolás céljából; a `zstd -dc` pipe-on a Docker a RAM-os data-rootba tölti be.
-
-Példa az image-builder környezetben (nem a végleges, hálózat nélküli bootkor fut):
+## Gyors kezdés
 
 ```bash
-docker pull ollama/ollama:latest
-./tools/create-ollama-image-archive.sh ollama/ollama:latest
+./build.sh                       # → out/stateless-ollama-<dátum>-x86_64.iso
+lsblk                            # a pendrive eszközneve, pl. /dev/sdX — NAGYON figyelj rá!
+sudo dd if=out/stateless-ollama-<dátum>-x86_64.iso of=/dev/sdX bs=4M conv=fsync oflag=direct status=progress
 ```
 
-A `latest` mozgó tag. Éles image-nél válassz és rögzíts egy tesztelt verziót/digestet, és az image archive, Compose fájl és README hivatkozásai legyenek összhangban.
+A célgépen a BIOS/UEFI-ben a **Secure Boot legyen kikapcsolva** (az NVIDIA kernelmodul
+nincs aláírva), majd indíts a pendrive-ról. UEFI és régi BIOS mód is működik.
+Az induláshoz és a modell letöltéséhez **vezetékes hálózat és internet** kell
+(DHCP). A pendrive-nak futás közben bent kell maradnia.
 
-## Fájlok telepítése és build
+Az építéshez kell: Docker, `zstd`, `curl`, kb. 10 GB szabad hely. Az építés egy rögzített
+Arch Linux konténerben fut; a gazdagép rendszerét nem módosítja.
 
-A `rootfs/` **a leendő, saját boot-image root fájlrendszerének overlay-e**, nem arra való, hogy egy futó, általános célú Linux rendszer `/` könyvtárába gondolkodás nélkül rá legyen másolva. Így elkerülhető, hogy egy meglévő gép Docker-, containerd- vagy mountkonfigurációját véletlenül felülírja.
+## Mit látsz a képernyőn
 
-Overlay-tar létrehozása:
+- **tty1 (alapértelmezett):** felül két rögzített sor: az API címe(i)
+  (`http://<IP>:11434`, `ollama-usb.local`) és a modell állapota (letöltés / betöltve,
+  mekkora része van a GPU-n). Alatta az élő napló: letöltési folyamat
+  (`pull gpt-oss:20b: 42% 5.9/13.7 GB 115 MB/s ETA 1m3s`), a modell betöltése és minden
+  API-kérés (`[GIN] ... POST "/api/chat"`).
+- **Alt+F2:** root shell helyi hibakereséshez. **Alt+F1:** vissza a naplóhoz.
+- **5 perc billentyűleütés nélkül a kijelző kikapcsol**; bármely gomb felébreszti
+  (a napló közben fut tovább).
+
+## Elérés a hálózatról
 
 ```bash
-./tools/make-overlay-tar.sh
+curl http://ollama-usb.local:11434/api/version
+curl http://ollama-usb.local:11434/api/chat -d '{"model":"gpt-oss:20b","messages":[{"role":"user","content":"Szia!"}]}'
 ```
 
-Vagy másold az overlay-t egy külön, építésre használt rootfs staging könyvtárba (nem a futó gép `/` könyvtárába):
+- Az `ollama-usb.local` név mDNS-sel működik (Linux Avahi/resolved, macOS, Windows 10+);
+  ha nem, használd a képernyő tetején látható IP-címet.
+- OpenAI-kompatibilis végpont: `http://ollama-usb.local:11434/v1` (pl. LiteLLM-hez).
+- **Az API-nak nincs jelszava**: a helyi hálózaton bárki használhatja. Csak megbízható
+  hálózaton futtasd.
+- A tűzfal kívülről csak a 11434-es TCP portot engedi (fejlesztői buildben a 22-t is).
+- **Alapértelmezett kimeneti korlát:** ha egy kérés nem ad meg `num_predict`/`max_tokens`
+  értéket, a válasz legfeljebb 24 000 token (elszabaduló generálás ellen). A kliens saját
+  korlátja mindig felülírja.
+
+## Beállítások
+
+Minden beállítás egy helyen van: [`profile/airootfs/etc/ollama/stateless.env`](profile/airootfs/etc/ollama/stateless.env).
+Módosítás után újra kell építeni az ISO-t.
+
+| Változó | Alapérték | Jelentés |
+|---|---|---|
+| `OLLAMA_MODEL` | `gpt-oss:20b` | Indításkor letöltött modell |
+| `OLLAMA_WARMUP` | `1` | Letöltés után azonnal betölti a modellt (egy 1 tokenes kéréssel) |
+| `OLLAMA_NUM_PREDICT` | `24000` | Alapértelmezett kimeneti korlát; `-1` = nincs |
+| `OLLAMA_CONTEXT_LENGTH` | `65536` | Kontextusablak (64K-nál kb. 7 GB VRAM-ot használ a 8-ból) |
+| `OLLAMA_KV_CACHE_TYPE` | `q8_0` | KV-cache pontossága |
+| `OLLAMA_FLASH_ATTENTION` | `1` | Flash Attention |
+| `OLLAMA_NUM_PARALLEL` | `1` | Egyszerre feldolgozott kérések száma |
+| `OLLAMA_KEEP_ALIVE` | `120m` | Ennyi tétlen idő után üríti a modellt a memóriából |
+
+**Másik modell egy indításra:** a boot menüben (UEFI: `e`, BIOS: `Tab`) a kernel
+parancssor végére írd: `ollama.model=qwen3:8b`.
+
+A RAM-diszk (`/run/stateless`) felső korlátja 18 GB — ez plafon, nem lefoglalt memória.
+Ennél nagyobb modellhez a [`run-stateless.mount`](profile/airootfs/etc/systemd/system/run-stateless.mount)
+`size=` értékét is emelni kell.
+
+## Fejlesztői build SSH-val
 
 ```bash
-./tools/apply-overlay-to-staging-root.sh /path/to/staging-rootfs
+mkdir -p dev && cp ~/.ssh/id_ed25519.pub dev/authorized_keys
+./build.sh --dev                 # → out/stateless-ollama-dev-<dátum>-x86_64.iso
+ssh root@ollama-usb.local
 ```
 
-Konfigurációs Docker artifact image létrehozása:
+- Csak kulccsal lehet belépni, jelszóval soha.
+- A gép SSH-azonosítója az első `--dev` buildnél jön létre a `dev/` mappában, így az
+  ujjlenyomat újraindítás és újraépítés után is ugyanaz marad.
+- A `dev/` mappa nincs a gitben. A normál (`./build.sh`) buildben nincs SSH-szerver.
+
+## Hibaelhárítás
+
+A tty2-n (Alt+F2) vagy SSH-n:
 
 ```bash
-docker build -t stateless-ollama-overlay:dev .
+stateless-preflight          # teljes állapotellenőrzés: RAM-diszk, swap, lemezek, GPU, API, tűzfal
+journalctl -u ollama -f      # az Ollama teljes, szűretlen naplója
+journalctl -u ollama-model-pull
+ollama ps; nvidia-smi; nvtop; free -h; df -h /run/stateless
 ```
 
-A `FROM scratch` image csak az overlay fájljait csomagolja rétegekbe. Nem futtat systemd-t és nem bootoltat gépet. A host rendszert kezelő systemd-konfigurációk továbbra is a host OS overlay részei, nem az Ollama szolgáltatáskonténer belsejébe valók.
+| Tünet | Ok / teendő |
+|---|---|
+| A letöltés hibát ír és 15 mp-enként újrapróbál | Nincs hálózat/internet, vagy rossz a modellnév |
+| `NVIDIA GPU not available` | Secure Boot be van kapcsolva, vagy nem RTX 50xx-kompatibilis a kártya |
+| A modell csak részben van a GPU-n | Normális: a 13 GB-os modell nem fér el 8 GB VRAM-ban, a maradék a CPU-n fut |
+| Nem indul a pendrive-ról | Boot menüben válaszd a pendrive-ot; Secure Boot ki; próbáld UEFI/BIOS módban is |
+| `ollama-usb.local` nem található | A kliens nem támogatja az mDNS-t: használd az IP-címet |
 
-## Boot-image megvalósítási terv
+## Hogyan stateless
 
-1. **Alap:** minimalista, támogatott Linux-disztribúció és initramfs kiválasztása; kernel, firmware, network stack, systemd, Docker/Compose, containerd, `zstd`, `curl`, `findmnt`, NVIDIA driver és NVIDIA Container Toolkit beépítése.
-2. **Disk izoláció:** image `/etc/fstab` fájlja ne tartalmazzon belső blokk-eszközökre mutató bejegyzést; ne legyen `udisks2`, automount vagy belső lemezeket csatoló saját szolgáltatás. A `docs/BOOT-CMDLINE.txt` alapján add meg a `systemd.gpt_auto=0` kernelparamétert; teszteld a célgépen, hogy egy belső SATA/NVMe lemez partíciói nem kerülnek csatolásra.
-3. **Stateless storage:** a `run-stateless.mount` és a Docker/containerd drop-in konfigurációk telepítése; a swap off szolgáltatás engedélyezése; a naplózás RAM-ba vagy volatile journalba irányítása.
-4. **GPU:** kompatibilis, aktuális NVIDIA driver és toolkit telepítése; a Docker runtime konfigurálása a `nvidia-ctk runtime configure --runtime=docker` ajánlott eljárásával a végleges image build során.
-5. **Image preload:** a rögzített Ollama image exportálása zstd-vel tömörített archívumba a fenti abszolút célútvonalon.
-6. **Boot-automation:** a mellékelt systemd mount, Docker/containerd drop-in, stack és model-pull szolgáltatások beépítése/engedélyezése.
-7. **Teszt:** első boot hálózattal; automatikus 14 GB körüli modellletöltés; `ollama ps` és `nvidia-smi` ellenőrzése; 64K promptterhelés; reboot; annak ellenőrzése, hogy a modell újra letöltődik-e és nincs belső meghajtó csatolva.
-8. **Kapacitásmérés:** a kész boot-image legyen 8 GB-nál kisebb megfelelő biztonsági tartalékkal; külön mérd a tmpfs csúcshasználatát és a RAM-csúcsot modellbetöltéskor.
+- A rendszer a pendrive-on lévő **csak olvasható** lemezképről fut; a változások egy
+  kis RAM-rétegbe kerülnek (`copytoram=n`: a rendszer maga nem töltődik a RAM-ba).
+- A modell és az Ollama minden adata a `/run/stateless` RAM-diszken van.
+- Nincs swap, nincs hibernálás, a napló csak RAM-ban van.
+- A belső lemezek meghajtói (`nvme`, `ahci`) le vannak tiltva, így a belső SSD/HDD
+  nem is látszik; a GPT alapú automatikus csatolás is ki van kapcsolva.
 
-## Gyors ellenőrzés boot után
+Kernel parancssor (mindkét boot menüben):
+
+```
+copytoram=n systemd.gpt_auto=0 noresume modprobe.blacklist=nvme,ahci,nouveau
+nvidia-drm.modeset=1 quiet loglevel=3 systemd.show_status=error consoleblank=300
+```
+
+## A projekt felépítése
+
+```
+build.sh                 ISO építése ([--dev]); méretkorlát: 3,5 GiB
+versions.env             rögzített verziók: Arch konténer, Arch csomag-snapshot, Ollama + sha256
+profile/                 archiso profil
+  packages.x86_64        csomaglista (linux-lts, nvidia-open-lts, nvidia-utils, nftables, …)
+  airootfs/              a futó rendszer fájljai (szolgáltatások, szkriptek, beállítások)
+  airootfs.symlinks      a builder által létrehozott symlinkek (engedélyezett szolgáltatások stb.)
+  efiboot/ syslinux/     UEFI és BIOS boot menü
+profile-dev/             csak a --dev buildbe kerülő részek (SSH)
+tools/builder.sh         a konténerben futó építés (mkarchiso)
+tools/fetch-ollama.sh    Ollama letöltése, ellenőrzése, a felesleges GPU-backendek törlése
+tools/test-qemu.sh       ISO indítása QEMU-ban pendrive-ként (UEFI / BIOS / közvetlen + soros konzol)
+tools/qemu-ctl.py        képernyőkép, billentyűk, parancsok a VM-ben
+tests/guest/             lépésenkénti ellenőrző szkriptek a futó rendszerhez
+docs/                    háttéranyagok
+PLAN.md                  a terv és a lépések
+```
+
+Az ISO mellé az `out/<iso>.sizes.txt` méretjelentés is elkészül (a legnagyobb csomagok).
+
+### Tesztelés QEMU-ban
 
 ```bash
-findmnt -rn -o SOURCE,TARGET,FSTYPE
-swapon --show
-findmnt -no FSTYPE,OPTIONS /run/stateless
-free -h
-df -h /run/stateless
-nvidia-smi
-docker exec ollama ollama ps
-curl -fsS http://127.0.0.1:11434/api/tags
+tools/test-qemu.sh out/stateless-ollama-<dátum>-x86_64.iso          # ablakban, UEFI
+tools/test-qemu.sh --direct --headless --append "ollama.model=qwen3:0.6b" out/…iso
+tools/qemu-ctl.py wait 'automatic login' 180
+tools/qemu-ctl.py runfile tests/guest/step5-services.sh 600
+tools/qemu-ctl.py quit
 ```
 
-Elvárt: `swapon --show` üres; `/run/stateless` típusa `tmpfs`; a belső blokkeszközök egyikének sincs csatolási pontja; az Ollama API válaszol. A boot USB és a root image csatolása a konkrét image-megoldástól függ; a belső meghajtókra vonatkozó tilalmat ettől függetlenül ellenőrizni kell.
+A VM API-ja a gazdagépről: `http://127.0.0.1:11435`. További kapcsolók: `--bios`,
+`--extra-disks` (NVMe + SATA lemez az izoláció teszteléséhez), `--lan K` és `--name`
+(több VM közös virtuális hálózaton). A GPU csak valódi gépen tesztelhető.
 
-## Hivatalos hivatkozások
+### Verziók frissítése
 
-- Ollama `gpt-oss`:20b modell (14 GB, 128K modellkontextus): https://ollama.com/library/gpt-oss:20b
-- Ollama NVIDIA GPU támogatás: https://github.com/ollama/ollama/blob/main/docs/gpu.mdx
-- Ollama Docker image: https://ollama.com/blog/ollama-is-now-available-as-an-official-docker-image
-- Ollama környezeti változók: https://github.com/ollama/ollama/blob/main/envconfig/config.go
-- NVIDIA Container Toolkit, Docker konfiguráció: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
-- Docker daemon `data-root` és containerd image store: https://docs.docker.com/engine/daemon/
-- Docker Compose service referencia: https://docs.docker.com/reference/compose-file/services/
-- Linux kernel tmpfs: https://www.kernel.org/doc/html/latest/filesystems/tmpfs.html
-- systemd kernel command line: https://www.freedesktop.org/software/systemd/man/latest/kernel-command-line.html
-- systemd GPT auto-generator: https://www.freedesktop.org/software/systemd/man/latest/systemd-gpt-auto-generator.html
-- systemd unit dokumentáció: https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html
-
----
-
-Projektállapot: **konfigurációs scaffold**. Buildelni és tesztelni kell a célgépen; ez a ZIP nem állítja, hogy egy kész bootolható eszköz lenne.
+- **Ollama:** `versions.env` → `OLLAMA_VERSION` és `OLLAMA_SHA256` (a GitHub release
+  `sha256sum.txt` fájljából), utána `./build.sh`.
+- **Arch csomagok (kernel, NVIDIA driver):** `ARCH_SNAPSHOT` egy újabb dátumra
+  (`YYYY/MM/DD`, Arch Linux Archive).

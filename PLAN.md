@@ -89,6 +89,19 @@ Removed: `Dockerfile`, `.dockerignore`, `rootfs/etc/docker`,
 `compose.yaml`, `stateless-ollama-stack`, `tools/create-ollama-image-archive.sh`,
 `tools/make-overlay-tar.sh`, `tools/apply-overlay-to-staging-root.sh`.
 
+## Status (2026-10-15)
+
+All 12 steps are implemented. Steps 1–8 were built and verified in QEMU. The owner
+confirmed step 11 on the target machine with an ISO from the step-8 state: boots,
+uses the GPU, works well. The changes made after that are committed but not yet built
+or tested (only after an explicit "rebuild/test the iso"):
+- tty1 header with the API address and model state
+- default `num_predict` 24000 (the API behaviour was verified against Ollama 0.40.4)
+- display off after 5 min (`consoleblank=300`)
+- steps 9, 10 and 12 (hardening + preflight, size gate, README)
+
+Also not measured yet on the target: RAM peak at 64K and a full 64K prompt.
+
 ## Steps
 
 Each step ends with a check; the next step starts only when it passes.
@@ -110,7 +123,7 @@ Each step ends with a check; the next step starts only when it passes.
    *Check (QEMU, CPU only, override model to a tiny one e.g. `qwen3:0.6b`):* model pulls into
    `/run/stateless`, warm-up succeeds, `curl` from the host via port-forward works.
 6. **Console log on tty1** — `ollama-console.service`, mask `getty@tty1`, autologin on tty2,
-   quiet kernel/systemd output on tty1, no console blanking.
+   quiet kernel/systemd output on tty1 (display off after 5 min: added later).
    *Check:* QEMU screen shows progress lines and `[GIN]` request lines; Alt+F2 gives a shell.
 7. **LAN + firewall** — networkd DHCP, resolved mDNS, nftables rules.
    *Check:* from host, `curl http://<vm-ip>:11434/api/tags` works (QEMU bridged/tap or port-forward); other ports closed.
@@ -134,5 +147,8 @@ Each step ends with a check; the next step starts only when it passes.
   a reverse proxy with a token can be added later.
 - **Internet needed on every boot** for the 14 GB pull (plus download time).
 - **RAM budget**: 14 GB model in tmpfs + CPU-offloaded layers (mapped from the same tmpfs pages)
-  + 64K KV cache. Must be measured in step 11; tmpfs cap stays at 18G.
+  + 64K KV cache. At 64K the GPU uses ~7 of 8 GB VRAM (owner); RAM peak still to measure.
 - **GPU path can only be verified on real hardware** (QEMU tests run on CPU).
+- **Rare runaway generations** of `gpt-oss:20b` (cause unknown, see
+  `docs/gpt-oss-20-remote-token-limits.md`); limited by the default `num_predict` 24000
+  on the appliance and by the client-side caps.
