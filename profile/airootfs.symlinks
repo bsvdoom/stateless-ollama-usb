@@ -1,0 +1,20 @@
+# Symlinks created in airootfs by tools/builder.sh (inside the build container).
+# They are kept out of the repo because their targets only exist in the booted system.
+#
+# <link, relative to airootfs>                                         <target in the booted system>
+
+# Locale / time / DNS
+etc/localtime                                                           /usr/share/zoneinfo/Europe/Budapest
+etc/resolv.conf                                                         /run/systemd/resolve/stub-resolv.conf
+
+# Never derive mounts from GPT partition types (belt and braces with systemd.gpt_auto=0)
+etc/systemd/system-generators/systemd-gpt-auto-generator               /dev/null
+
+# Networking
+etc/systemd/system/multi-user.target.wants/systemd-networkd.service    /usr/lib/systemd/system/systemd-networkd.service
+etc/systemd/system/sockets.target.wants/systemd-networkd.socket        /usr/lib/systemd/system/systemd-networkd.socket
+etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service  /usr/lib/systemd/system/systemd-networkd-wait-online.service
+etc/systemd/system/multi-user.target.wants/systemd-resolved.service    /usr/lib/systemd/system/systemd-resolved.service
+
+# Appliance units
+etc/systemd/system/sysinit.target.wants/stateless-disable-swap.service /etc/systemd/system/stateless-disable-swap.service

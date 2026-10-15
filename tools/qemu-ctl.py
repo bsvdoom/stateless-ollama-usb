@@ -6,8 +6,10 @@
   qemu-ctl.py wait REGEX [TIMEOUT]     wait until the serial log matches REGEX
   qemu-ctl.py run 'CMD' [TIMEOUT]      run CMD in the root shell on the serial console
                                        (--direct mode); prints output, exits with CMD's status
-  qemu-ctl.py quit                     power off the VM immediately
+  qemu-ctl.py runfile SCRIPT [TIMEOUT] same, for a local bash script (e.g. tests/guest/*.sh)
+  qemu-ctl.py quit                    power off the VM immediately
 """
+import base64
 import os
 import re
 import socket
@@ -89,6 +91,13 @@ def cmd_run(command, timeout=300):
     return int(m.group(1))
 
 
+def cmd_runfile(path, timeout=300):
+    # base64 on one line: no tab-completion or heredoc surprises in the interactive shell
+    with open(path, "rb") as f:
+        payload = base64.b64encode(f.read()).decode()
+    return cmd_run(f"echo {payload} | base64 -d | bash", timeout)
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
@@ -102,6 +111,8 @@ def main(argv):
         return cmd_wait(*args)
     elif action == "run":
         return cmd_run(*args)
+    elif action == "runfile":
+        return cmd_runfile(*args)
     elif action == "quit":
         try:
             monitor("quit")

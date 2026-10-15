@@ -1,0 +1,20 @@
+# Base system and live-boot plumbing
+base
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+intel-ucode
+
+# Kernel, NVIDIA (open kernel modules, required for RTX 50xx), firmware
+linux-lts
+nvidia-open-lts
+nvidia-utils
+linux-firmware-intel
+linux-firmware-realtek
+
+# Tools used by the appliance scripts and for diagnostics on tty2
+jq
+less
+pciutils
+htop
+nvtop

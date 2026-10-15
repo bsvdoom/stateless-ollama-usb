@@ -13,5 +13,14 @@ pacman -Syu --noconfirm --needed archiso grub
 rm -rf /tmp/profile /tmp/work
 cp -a "/src/$PROFILE" /tmp/profile
 
+# Symlinks whose targets only exist in the booted system (see airootfs.symlinks).
+if [ -f /tmp/profile/airootfs.symlinks ]; then
+  while read -r link target; do
+    case "$link" in ''|'#'*) continue ;; esac
+    mkdir -p "$(dirname "/tmp/profile/airootfs/$link")"
+    ln -sfn "$target" "/tmp/profile/airootfs/$link"
+  done < /tmp/profile/airootfs.symlinks
+fi
+
 mkarchiso -v -r -w /tmp/work -o /out /tmp/profile
 chown "$HOST_UID:$HOST_GID" /out/*.iso

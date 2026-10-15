@@ -12,12 +12,12 @@ On every boot `gpt-oss:20b` is downloaded into a RAM disk; reboot forgets it.
 | R1 | No GUI | No display server; plain Linux console only |
 | R2 | API reachable from LAN | `OLLAMA_HOST=0.0.0.0:11434`, hostname `ollama-usb`, mDNS → `ollama-usb.local` |
 | R3 | Ollama log visible on the screen | tty1 runs `journalctl -f` for `ollama` + `ollama-model-pull` instead of a login prompt; pull progress printed as readable lines |
-| R4 | OS is **not** copied to RAM; only the model lives on the RAM disk | No `copytoram`; root is the read-only squashfs on the stick (stick stays plugged in). Model → `/run/stateless` tmpfs |
+| R4 | OS is **not** copied to RAM; only the model lives on the RAM disk | `copytoram=n` (archiso would otherwise copy to RAM automatically from USB); root is the read-only erofs image on the stick (stick stays plugged in). Model → `/run/stateless` tmpfs |
 | R5 | SSH during development | `./build.sh --dev` adds sshd (key-only); release build has no sshd |
 | R6 | Fits the 4 GB stick | Build fails if ISO > 3.5 GiB; expected ~1.6–2.2 GB |
 | R7 | Stateless, internal disks untouched | read-only root, no swap, volatile journal, `nvme`/`ahci` drivers blacklisted, `systemd.gpt_auto=0 noresume` |
 
-Note on R4: an archiso live root is a read-only squashfs plus a small
+Note on R4: an archiso live root is a read-only erofs image plus a small
 overlay "upper" layer that the boot loader keeps in RAM (default 256 MB). That
 is the only other RAM use; it holds tiny runtime files, never the model.
 
@@ -41,7 +41,7 @@ target system has no Docker.
 
 1. Boot loader → kernel cmdline:
    `systemd.gpt_auto=0 noresume modprobe.blacklist=nvme,ahci nvidia-drm.modeset=1 quiet loglevel=3 consoleblank=0`
-2. Root = read-only squashfs from the stick.
+2. Root = read-only erofs image (lzma) from the stick.
 3. `stateless-disable-swap.service`, `run-stateless.mount` (tmpfs, `size=18G`).
 4. `systemd-networkd-wait-online` → network up, mDNS announces `ollama-usb.local`.
 5. `ollama.service` (`OLLAMA_MODELS=/run/stateless/ollama/models`, env from `/etc/ollama/stateless.env`).
@@ -94,7 +94,7 @@ Each step ends with a check; the next step starts only when it passes.
    repo mounted, installs `archiso`, runs `mkarchiso`. First build the stock `baseline` profile.
    *Check:* a stock ISO appears in `out/` and boots in QEMU.
 3. **Profile** — copy `baseline` into `profile/`, set packages, pinned `pacman.conf`,
-   bootmodes, zstd squashfs, hardened cmdline in both boot loaders, hostname.
+   bootmodes, erofs+lzma root image, hardened cmdline in both boot loaders, hostname.
    *Check:* ISO boots in QEMU, `uname -r` is LTS, no swap, `systemd.gpt_auto=0` in `/proc/cmdline`.
 4. **Ollama payload** — `tools/fetch-ollama.sh` (cache in `cache/`, sha256 verify, keep only the
    CUDA backend needed for Blackwell, install to `/usr/local/{bin,lib/ollama}`), add `ollama` user.

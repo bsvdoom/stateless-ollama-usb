@@ -46,7 +46,7 @@ args=(
   -m "${QEMU_MEM:-12G}" -smp "${QEMU_CPUS:-4}"
   -device qemu-xhci,id=xhci
   -drive "if=none,id=stick,format=raw,readonly=on,file=$ISO"
-  -device usb-storage,bus=xhci.0,drive=stick,bootindex=0
+  -device "usb-storage,bus=xhci.0,drive=stick$([ "$MODE" = direct ] || echo ,bootindex=0)"
   -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:11435-:11434,hostfwd=tcp:127.0.0.1:2222-:22"
   -chardev "socket,id=ser0,path=$QDIR/serial.sock,server=on,wait=off,logfile=$QDIR/serial.log"
   -serial chardev:ser0
@@ -64,6 +64,7 @@ case "$MODE" in
     xorriso -osirrox on -indev "$ISO" -extract boot/syslinux/syslinux-linux.cfg "$QDIR/boot/entry.cfg" 2>/dev/null
     kernel=$(awk '$1=="LINUX"{print $2; exit}' "$QDIR/boot/entry.cfg")
     initrd=$(awk '$1=="INITRD"{print $2; exit}' "$QDIR/boot/entry.cfg")
+    initrd=${initrd##*,}   # skip the CPU microcode image; irrelevant in a VM
     cmdline=$(awk '$1=="APPEND"{$1=""; print substr($0,2); exit}' "$QDIR/boot/entry.cfg")
     xorriso -osirrox on -indev "$ISO" -extract "${kernel#/}" "$QDIR/boot/vmlinuz" \
                                        -extract "${initrd#/}" "$QDIR/boot/initramfs.img" 2>/dev/null
