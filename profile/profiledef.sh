@@ -17,4 +17,7 @@ file_permissions=(
   ["/etc/shadow"]="0:0:400"
   ["/usr/local/sbin/ollama-pull-model"]="0:0:755"
   ["/usr/local/sbin/stateless-preflight"]="0:0:755"
+  # Ollama payload (mkarchiso copies airootfs with modes reset to 644)
+  ["/usr/local/bin/ollama"]="0:0:755"
+  ["/usr/local/lib/ollama/"]="0:0:755"
 )

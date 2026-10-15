@@ -2,7 +2,7 @@
 # Runs INSIDE the builder container started by build.sh. All paths are container paths:
 #   /src  repo (read-only)   /out  ISO output   /var/cache/pacman/pkg  shared package cache
 set -euo pipefail
-: "${ARCH_SNAPSHOT:?}" "${PROFILE:?}" "${HOST_UID:?}" "${HOST_GID:?}"
+: "${ARCH_SNAPSHOT:?}" "${OLLAMA_VERSION:?}" "${PROFILE:?}" "${HOST_UID:?}" "${HOST_GID:?}"
 
 # Every package (builder tools and ISO contents) comes from the pinned archive snapshot;
 # the profile's pacman.conf includes this mirrorlist.
@@ -21,6 +21,11 @@ if [ -f /tmp/profile/airootfs.symlinks ]; then
     ln -sfn "$target" "/tmp/profile/airootfs/$link"
   done < /tmp/profile/airootfs.symlinks
 fi
+
+# Ollama payload staged by tools/fetch-ollama.sh (kept out of the repo: ~1 GB)
+stage="/src/cache/ollama/$OLLAMA_VERSION/stage"
+[ -x "$stage/usr/local/bin/ollama" ] || { echo "builder: missing Ollama stage $stage" >&2; exit 1; }
+cp -a "$stage/." /tmp/profile/airootfs/
 
 mkarchiso -v -r -w /tmp/work -o /out /tmp/profile
 chown "$HOST_UID:$HOST_GID" /out/*.iso
