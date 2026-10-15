@@ -40,7 +40,8 @@ target system has no Docker.
 ## Boot sequence on the target
 
 1. Boot loader → kernel cmdline:
-   `systemd.gpt_auto=0 noresume modprobe.blacklist=nvme,ahci nvidia-drm.modeset=1 quiet loglevel=3 consoleblank=0`
+   `copytoram=n systemd.gpt_auto=0 noresume modprobe.blacklist=nvme,ahci,nouveau nvidia-drm.modeset=1 quiet loglevel=3 systemd.show_status=error consoleblank=300`
+   (`consoleblank=300`: display turns off after 5 min without a keypress; any key wakes it)
 2. Root = read-only erofs image (lzma) from the stick.
 3. `stateless-disable-swap.service`, `run-stateless.mount` (tmpfs, `size=18G`).
 4. `systemd-networkd-wait-online` → network up, mDNS announces `ollama-usb.local`.
