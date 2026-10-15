@@ -1,0 +1,7 @@
+# Build outputs and caches
+out/
+work/
+cache/
+
+# Dev-only secrets (SSH authorized_keys, host key) — never commit
+dev/

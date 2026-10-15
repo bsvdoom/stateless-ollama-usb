@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+
+fail=0
+printf '%s\n' '== Stateless Ollama preflight =='
+
+if [ "$(findmnt -n -o FSTYPE --target /run/stateless 2>/dev/null || true)" = "tmpfs" ]; then
+  echo '[OK] /run/stateless is tmpfs'
+else
+  echo '[FAIL] /run/stateless is not a tmpfs mount'
+  fail=1
+fi
+
+if [ -z "$(swapon --noheadings --show 2>/dev/null || true)" ]; then
+  echo '[OK] no active swap'
+else
+  echo '[FAIL] swap is active:'
+  swapon --show
+  fail=1
+fi
+
+if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+  echo '[OK] NVIDIA driver responds'
+else
+  echo '[WARN] NVIDIA driver is unavailable or not installed in this image'
+fi
+
+echo
+printf '%s\n' 'Mounted block-backed filesystems (review boot medium separately):'
+findmnt -rn -o SOURCE,TARGET,FSTYPE | awk '$1 ~ /^\/dev\// {print}' || true
+
+echo
+printf '%s\n' 'This script reports block-device mounts; it does not unmount or alter disks.'
+exit "$fail"

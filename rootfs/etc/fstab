@@ -1,0 +1,4 @@
+# Stateless Ollama USB appliance.
+# Intentionally contains NO physical block-device mount entries.
+# Configure root/initramfs mounts in the boot image itself.
+# Do not add internal SATA/NVMe partition entries here.

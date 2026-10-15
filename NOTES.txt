@@ -1,0 +1,7 @@
+Package name: stateless-ollama-usb
+State: configuration scaffold, not a bootable image
+Model: gpt-oss:20b (downloaded every boot to tmpfs)
+Configured context: 65536
+RAM tmpfs maximum: 22G
+Swap: disabled by boot service; image must have no swap entries/hibernation resume
+Internal drives: do not auto-mount; requires purpose-built boot image and boot cmdline hardening

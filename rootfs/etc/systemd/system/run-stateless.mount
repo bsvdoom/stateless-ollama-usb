@@ -1,0 +1,12 @@
+[Unit]
+Description=RAM-only transient storage for Docker, containerd and Ollama
+Before=containerd.service docker.service ollama-stack.service
+
+[Mount]
+What=tmpfs
+Where=/run/stateless
+Type=tmpfs
+Options=rw,nosuid,nodev,mode=0750,size=22G
+
+[Install]
+WantedBy=local-fs.target

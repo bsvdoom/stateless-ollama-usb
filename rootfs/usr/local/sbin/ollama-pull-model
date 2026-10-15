@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+
+STATE_DIR=/run/stateless
+ENV_FILE=/etc/ollama/stateless.env
+MODEL=${OLLAMA_MODEL:-gpt-oss:20b}
+WARMUP=${OLLAMA_WARMUP:-1}
+
+fail() {
+    echo "ollama-pull-model: ERROR: $*" >&2
+    exit 1
+}
+
+fstype=$(findmnt -n -o FSTYPE --target "$STATE_DIR" 2>/dev/null || true)
+[ "$fstype" = "tmpfs" ] || fail "$STATE_DIR is not tmpfs; refusing to download to persistent storage"
+[ -r "$ENV_FILE" ] || fail "missing $ENV_FILE"
+set -a
+# shellcheck disable=SC1091
+. "$ENV_FILE"
+set +a
+MODEL=${OLLAMA_MODEL:-gpt-oss:20b}
+WARMUP=${OLLAMA_WARMUP:-1}
+
+# Wait up to 10 minutes for the local Ollama server; never wait for a client request.
+i=0
+until docker exec ollama ollama list >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt 300 ] || fail "Ollama API did not become ready in 10 minutes"
+    sleep 2
+done
+
+echo "Pulling $MODEL into RAM-backed /root/.ollama ..."
+docker exec ollama ollama pull "$MODEL"
+
+if [ "$WARMUP" = "1" ]; then
+    echo "Warming model with a one-token request (64K context; keep-alive 120m) ..."
+    curl --fail --silent --show-error \
+      --connect-timeout 5 --max-time 900 \
+      --header 'Content-Type: application/json' \
+      --data-binary '{"model":"gpt-oss:20b","prompt":"Reply only with OK.","stream":false,"keep_alive":"120m","options":{"num_ctx":65536,"num_predict":1}}' \
+      http://127.0.0.1:11434/api/generate >/dev/null
+fi
+
+echo "Model $MODEL downloaded to RAM and warm-up finished."
