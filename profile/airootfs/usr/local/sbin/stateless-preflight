@@ -1,34 +1,65 @@
 #!/bin/sh
-set -eu
+# Health check of the stateless Ollama appliance. Read-only: never mounts,
+# unmounts or changes anything. Exit status 1 if a [FAIL] was reported.
 
 fail=0
-printf '%s\n' '== Stateless Ollama preflight =='
+ok()   { echo "[OK]   $*"; }
+warn() { echo "[WARN] $*"; }
+bad()  { echo "[FAIL] $*"; fail=1; }
 
-if [ "$(findmnt -n -o FSTYPE --target /run/stateless 2>/dev/null || true)" = "tmpfs" ]; then
-  echo '[OK] /run/stateless is tmpfs'
+echo "== Stateless Ollama preflight =="
+
+# --- statelessness -----------------------------------------------------------
+if [ "$(findmnt -no FSTYPE /run/stateless 2>/dev/null)" = tmpfs ]; then
+    ok "RAM disk /run/stateless: $(df -h --output=used,size /run/stateless | tail -1 | awk '{print $1 " used of " $2}')"
 else
-  echo '[FAIL] /run/stateless is not a tmpfs mount'
-  fail=1
+    bad "/run/stateless is not a tmpfs mount"
+fi
+[ -z "$(swapon --noheadings --show 2>/dev/null)" ] && ok "no swap" || bad "swap is active: $(swapon --noheadings --show | tr '\n' ' ')"
+[ "$(findmnt -no FSTYPE /)" = overlay ] && ok "root is the read-only live image (+ RAM overlay)" || bad "root is $(findmnt -no SOURCE,FSTYPE /)"
+[ ! -d /run/archiso/copytoram ] && ok "system runs from the stick (not copied to RAM)" || warn "system was copied to RAM (copytoram)"
+[ ! -d /var/log/journal ] || [ -z "$(ls -A /var/log/journal 2>/dev/null)" ] && ok "journal in RAM only" || bad "persistent journal in /var/log/journal"
+
+# --- disks: only the boot stick may be visible ----------------------------------
+boot_dev=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null)
+boot_disk=$(lsblk -no PKNAME "$boot_dev" 2>/dev/null | head -1)
+[ -n "$boot_disk" ] || boot_disk=${boot_dev#/dev/}
+others=$(lsblk -dno NAME,TYPE,TRAN,SIZE | awk -v b="$boot_disk" '$2 == "disk" && $1 != b {print $1 " (" $3 ", " $4 ")"}')
+if [ -z "$others" ]; then
+    ok "no disk visible except the boot stick ($boot_disk)"
+else
+    warn "other disks visible (USB devices plugged in?): $(echo "$others" | tr '\n' ' ')"
+fi
+for m in nvme ahci; do
+    lsmod | grep -q "^$m " && bad "kernel module $m is loaded (internal disks reachable)" || ok "internal-disk driver $m not loaded"
+done
+mounted=$(findmnt -rno SOURCE,TARGET | awk -v b="$boot_dev" '$1 ~ /^\/dev\// && $1 != b {print $1 " on " $2}')
+[ -z "$mounted" ] && ok "no block device mounted except the boot stick" || bad "mounted: $(echo "$mounted" | tr '\n' ' ')"
+
+# --- GPU -----------------------------------------------------------------------
+if command -v nvidia-smi >/dev/null 2>&1 && gpu=$(nvidia-smi --query-gpu=name,driver_version,memory.used,memory.total --format=csv,noheader 2>/dev/null); then
+    ok "GPU: $gpu"
+else
+    warn "NVIDIA GPU not available (driver not loaded or no GPU)"
 fi
 
-if [ -z "$(swapon --noheadings --show 2>/dev/null || true)" ]; then
-  echo '[OK] no active swap'
+# --- Ollama ----------------------------------------------------------------------
+if v=$(curl -fs --max-time 3 http://127.0.0.1:11434/api/version | jq -r .version 2>/dev/null) && [ -n "$v" ]; then
+    ok "Ollama API $v on port 11434"
+    loaded=$(curl -fs --max-time 3 http://127.0.0.1:11434/api/ps | jq -r '.models[] |
+        "\(.name): \(.size / 1e8 | floor / 10) GB, \(if .size > 0 then .size_vram * 100 / .size | floor else 0 end)% on GPU, context \(.context_length // "?")"' 2>/dev/null)
+    [ -n "$loaded" ] && ok "loaded: $loaded" || warn "no model loaded right now (keep-alive expired or still downloading)"
+    np=$(curl -fs --max-time 3 http://127.0.0.1:11434/api/tags | jq -r '.models[0].name // empty' 2>/dev/null)
+    [ -n "$np" ] && ok "default output limit: $(curl -fs --max-time 3 http://127.0.0.1:11434/api/show -d "{\"model\":\"$np\"}" | jq -r '.parameters' | awk '$1 == "num_predict" {print $2}' | grep . || echo none)"
 else
-  echo '[FAIL] swap is active:'
-  swapon --show
-  fail=1
+    bad "Ollama API does not answer on port 11434 ($(systemctl is-active ollama.service))"
 fi
+systemctl is-failed -q ollama-model-pull.service && bad "model download failed: journalctl -u ollama-model-pull"
 
-if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
-  echo '[OK] NVIDIA driver responds'
-else
-  echo '[WARN] NVIDIA driver is unavailable or not installed in this image'
-fi
+# --- network -------------------------------------------------------------------
+addrs=$(ip -4 -o addr show scope global | awk '{split($4, p, "/"); printf "%s ", p[1]}')
+[ -n "$addrs" ] && ok "LAN address: $addrs(ollama-usb.local)" || warn "no IPv4 address"
+open=$(nft list set inet filter tcp_open 2>/dev/null | sed -n 's/.*elements = { \(.*\) }.*/\1/p')
+[ -n "$open" ] && ok "firewall: inbound TCP open only on $open" || bad "firewall rules not loaded"
 
-echo
-printf '%s\n' 'Mounted block-backed filesystems (review boot medium separately):'
-findmnt -rn -o SOURCE,TARGET,FSTYPE | awk '$1 ~ /^\/dev\// {print}' || true
-
-echo
-printf '%s\n' 'This script reports block-device mounts; it does not unmount or alter disks.'
 exit "$fail"

@@ -10,6 +10,7 @@
 #   --append    extra kernel arguments (--direct only)
 #   --name N    VM name (default: vm); runtime files in cache/qemu/N/, select it in
 #               qemu-ctl.py with QEMU_VM=N. Host port forwards only for the default VM.
+#   --extra-disks  attach an empty NVMe and a SATA disk (internal-disk isolation test)
 #   --lan K     add a 2nd NIC on a shared virtual LAN segment (UDP multicast, no root needed)
 #               with MAC 52:54:00:77:00:0K; VMs started with --lan see each other directly
 # Host ports (default VM): 127.0.0.1:11435 -> guest 11434 (Ollama), 127.0.0.1:2222 -> guest 22
@@ -17,7 +18,7 @@
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
-MODE=uefi HEADLESS=0 EXTRA="" NAME=vm LAN=""
+MODE=uefi HEADLESS=0 EXTRA="" NAME=vm LAN="" DISKS=0
 while [ $# -gt 1 ]; do
   case "$1" in
     --uefi) MODE=uefi ;;
@@ -27,6 +28,7 @@ while [ $# -gt 1 ]; do
     --append) EXTRA="$2"; shift ;;
     --name) NAME="$2"; shift ;;
     --lan) LAN="$2"; shift ;;
+    --extra-disks) DISKS=1 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -57,6 +59,11 @@ args=(
   -chardev "socket,id=ser0,path=$QDIR/serial.sock,server=on,wait=off,logfile=$QDIR/serial.log"
   -serial chardev:ser0
 )
+if [ "$DISKS" = 1 ]; then
+  truncate -s 1G "$QDIR/nvme.img" "$QDIR/sata.img"
+  args+=(-drive "if=none,id=nvme0,format=raw,file=$QDIR/nvme.img" -device nvme,serial=internal-nvme,drive=nvme0
+         -drive "if=none,id=sata0,format=raw,file=$QDIR/sata.img" -device ide-hd,bus=ide.0,drive=sata0)
+fi
 [ -z "$LAN" ] || args+=(-nic "socket,mcast=230.0.0.1:12377,model=virtio-net-pci,mac=52:54:00:77:00:0$LAN")
 
 case "$MODE" in
