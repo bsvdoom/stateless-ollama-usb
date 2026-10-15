@@ -50,4 +50,13 @@ docker run --rm --privileged \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   "$ARCH_IMAGE" bash /src/tools/builder.sh
 
-ls -lh "$ROOT/out"/*.iso
+# Size gate: the ISO must fit the 4 GB stick (≈3.7 GiB usable) with a safety margin
+LIMIT=$((3584 * 1024 * 1024))   # 3.5 GiB
+iso=$(ls -t "$ROOT/out"/*.iso | head -1)
+cat "${iso%.iso}.sizes.txt"
+size=$(stat -c %s "$iso")
+if [ "$size" -gt "$LIMIT" ]; then
+  echo "build.sh: ERROR: $(basename "$iso") is $((size / 1048576)) MiB, over the 3.5 GiB limit for a 4 GB stick" >&2
+  exit 1
+fi
+echo "OK: $(basename "$iso") is $((size / 1048576)) MiB (limit 3584 MiB)"

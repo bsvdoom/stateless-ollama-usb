@@ -38,5 +38,21 @@ stage="/src/cache/ollama/$OLLAMA_VERSION/stage"
 [ -x "$stage/usr/local/bin/ollama" ] || { echo "builder: missing Ollama stage $stage" >&2; exit 1; }
 cp -a "$stage/." /tmp/profile/airootfs/
 
-mkarchiso -v -r -w /tmp/work -o /out /tmp/profile
-chown "$HOST_UID:$HOST_GID" /out/*.iso
+# No -r: the work dir is kept for the size report below (the container is discarded anyway)
+mkarchiso -v -w /tmp/work -o /out /tmp/profile
+iso=$(ls -t /out/*.iso | head -1)
+
+# Size report next to the ISO: what takes the space if the 4 GB stick ever gets tight
+root=/tmp/work/x86_64/airootfs
+{
+  echo "Size report for $(basename "$iso")"
+  echo "ISO: $(du -h "$iso" | cut -f1)   installed root (uncompressed): $(du -sh "$root" | cut -f1)"
+  echo "Ollama payload: $(du -sh "$root/usr/local/lib/ollama" | cut -f1)"
+  echo
+  echo "Largest packages (installed size):"
+  pacman --root "$root" -Qi | awk -F': ' '
+    /^Name/ {name=$2}
+    /^Installed Size/ {split($2, s, " "); f = (s[2] == "GiB") ? 1024 : (s[2] == "KiB") ? 1/1024 : (s[2] == "B") ? 1/1048576 : 1
+                       printf "%10.1f MiB  %s\n", s[1] * f, name}' | sort -rn | head -15
+} > "${iso%.iso}.sizes.txt"
+chown "$HOST_UID:$HOST_GID" /out/*.iso /out/*.sizes.txt
