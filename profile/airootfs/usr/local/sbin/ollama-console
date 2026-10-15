@@ -1,15 +1,79 @@
-#!/bin/sh
-# Readable live Ollama log for tty1 (run by ollama-console.service).
-# Keeps: download/warm-up progress, Ollama's own INFO/WARN/ERROR lines, API requests
-# ([GIN] lines) and service start/stop/failure messages. Hides the model runner's
-# internal chatter. Unfiltered log: journalctl -u ollama -f
-printf '\n  Stateless Ollama - live log    (Alt+F2: root shell, full log: journalctl -u ollama -f)\n\n'
+#!/bin/bash
+# Live Ollama screen for tty1 (run by ollama-console.service).
+#
+# Lines 1-2: fixed header with the LAN address(es) of the API and the model state,
+#            refreshed every 10 s (the terminal scroll region keeps it on top).
+# Below:     readable live log - download/warm-up progress, Ollama's own
+#            INFO/WARN/ERROR lines, API requests ([GIN] lines), service events.
+#            The model runner's internal chatter is hidden; unfiltered log:
+#            journalctl -u ollama -f
+#
+# One process writes everything, so header updates never interleave with log lines.
 
-journalctl --follow --boot --no-pager --no-hostname --output=short \
-    --unit=ollama.service --unit=ollama-model-pull.service |
-    grep --line-buffered -E 'ollama-pull-model\[|systemd\[1\]|level=(INFO|WARN|ERROR)|\[GIN\]' |
-    sed -u -E \
-        -e 's/^[A-Z][a-z]{2} [ 0-9]{2} //' \
-        -e 's/^([0-9:]{8}) ([a-z-]+)\[[0-9]+\]:/\1 \2:/' \
-        -e 's/time=[^ ]+ //' \
-        -e 's/ source=[^ ]+//'
+TTY=/dev/tty1
+ESC=$'\e'
+
+read -r ROWS COLS < <(stty -F "$TTY" size 2>/dev/null) || true
+ROWS=${ROWS:-25} COLS=${COLS:-80}
+[ "$ROWS" -ge 10 ] || ROWS=25
+[ "$COLS" -ge 40 ] || COLS=80
+# keys pressed on tty1 (e.g. to wake the display) must not be echoed into the log
+stty -F "$TTY" -echo 2>/dev/null || true
+
+header_text() {
+    local addrs urls="" a model state
+    addrs=$(ip -4 -o addr show scope global 2>/dev/null | awk '{split($4, p, "/"); print p[1]}')
+    for a in $addrs; do urls+="http://$a:11434  "; done
+    [ -n "$urls" ] || urls="no network address yet  "
+    printf -v LINE1 ' Ollama API: %s(ollama-usb.local)   Alt+F2: shell' "$urls"
+
+    model=$(curl -fs --max-time 2 http://127.0.0.1:11434/api/ps 2>/dev/null |
+        jq -r '.models[0] // empty |
+            "\(.name) loaded, \(.size / 1e8 | floor / 10) GB, \(if .size > 0 then .size_vram * 100 / .size | floor else 0 end)% on GPU"' 2>/dev/null)
+    if [ -n "$model" ]; then
+        state=$model
+    elif systemctl is-active -q ollama-model-pull.service; then
+        state="downloading / loading the model (see below)"
+    elif systemctl is-active -q ollama.service; then
+        state="server running, no model loaded"
+    else
+        state="Ollama server is not running"
+    fi
+    printf -v LINE2 ' Model: %s' "$state"
+}
+
+draw_header() {
+    # save cursor, write lines 1-2 (outside the scroll region), restore cursor
+    printf '%s7%s[1;1H%s[7m%s[2K%-*.*s%s[0m%s[2;1H%s[2K%.*s%s8' \
+        "$ESC" "$ESC" "$ESC" "$ESC" "$COLS" "$COLS" "$LINE1" "$ESC" \
+        "$ESC" "$ESC" "$COLS" "$LINE2" "$ESC"
+}
+
+# clear screen, scroll region = line 3 .. bottom, cursor into the region
+printf '%s[2J%s[3;%dr%s[3;1H' "$ESC" "$ESC" "$ROWS" "$ESC"
+header_text
+draw_header
+last=$SECONDS
+
+while :; do
+    if IFS= read -r -t 10 line; then
+        printf '%s\n' "${line:0:$((COLS * 3))}"
+    elif [ $? -le 128 ]; then
+        break   # journalctl ended; systemd restarts the service
+    fi
+    if [ $((SECONDS - last)) -ge 10 ]; then
+        old="$LINE1$LINE2"
+        header_text
+        [ "$LINE1$LINE2" = "$old" ] || draw_header
+        last=$SECONDS
+    fi
+done < <(
+    journalctl --follow --boot --no-pager --no-hostname --output=short \
+        --unit=ollama.service --unit=ollama-model-pull.service |
+        grep --line-buffered -E 'ollama-pull-model\[|systemd\[1\]|level=(INFO|WARN|ERROR)|\[GIN\]' |
+        sed -u -E \
+            -e 's/^[A-Z][a-z]{2} [ 0-9]{2} //' \
+            -e 's/^([0-9:]{8}) ([a-z-]+)\[[0-9]+\]:/\1 \2:/' \
+            -e 's/time=[^ ]+ //' \
+            -e 's/ source=[^ ]+//'
+)

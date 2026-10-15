@@ -84,6 +84,17 @@ jq --unbuffered -r '
     [ "$ok" = 1 ] || { echo "pull $MODEL: did not finish (network?) - will retry" >&2; exit 1; }
 }
 
+# Default output limit for clients that send none (protects against runaway generations).
+# Re-creating the model under its own name keeps its other parameters; a client's own
+# num_predict / max_tokens still wins.
+if [ -n "${OLLAMA_NUM_PREDICT:-}" ] && [ "$OLLAMA_NUM_PREDICT" != "-1" ]; then
+    jq -nc --arg m "$MODEL" --argjson n "$OLLAMA_NUM_PREDICT" \
+        '{model: $m, from: $m, parameters: {num_predict: $n}, stream: false}' |
+        curl -sS --fail-with-body --max-time 120 --data-binary @- "$API/api/create" >/dev/null ||
+        fail "could not set the default num_predict"
+    echo "default output limit: num_predict $OLLAMA_NUM_PREDICT (clients may send their own)"
+fi
+
 if [ "${OLLAMA_WARMUP:-1}" = "1" ]; then
     echo "warm-up: loading $MODEL with num_ctx ${OLLAMA_CONTEXT_LENGTH:-65536} ..."
     t0=$(date +%s)
