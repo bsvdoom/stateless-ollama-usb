@@ -1,0 +1,2 @@
+# Dev builds only: open SSH in the appliance firewall (see /etc/nftables.conf).
+add element inet filter tcp_open { 22 }

@@ -13,6 +13,17 @@ pacman -Syu --noconfirm --needed archiso grub
 rm -rf /tmp/profile /tmp/work
 cp -a "/src/$PROFILE" /tmp/profile
 
+# Dev build: merge profile-dev/ and the SSH secrets mounted by build.sh at /devsecrets
+if [ "${DEV:-0}" = 1 ]; then
+  cp -a /src/profile-dev/airootfs/. /tmp/profile/airootfs/
+  cat /src/profile-dev/packages.x86_64 >> /tmp/profile/packages.x86_64
+  cat /src/profile-dev/airootfs.symlinks >> /tmp/profile/airootfs.symlinks
+  cat /src/profile-dev/profiledef.append.sh >> /tmp/profile/profiledef.sh
+  install -D -m 600 /devsecrets/authorized_keys /tmp/profile/airootfs/root/.ssh/authorized_keys
+  install -D -m 600 /devsecrets/ssh_host_ed25519_key /tmp/profile/airootfs/etc/ssh/ssh_host_ed25519_key
+  install -D -m 644 /devsecrets/ssh_host_ed25519_key.pub /tmp/profile/airootfs/etc/ssh/ssh_host_ed25519_key.pub
+fi
+
 # Symlinks whose targets only exist in the booted system (see airootfs.symlinks).
 if [ -f /tmp/profile/airootfs.symlinks ]; then
   while read -r link target; do

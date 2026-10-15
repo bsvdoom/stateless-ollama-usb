@@ -1,0 +1,2 @@
+# Extra symlinks for dev builds (same format as profile/airootfs.symlinks)
+etc/systemd/system/multi-user.target.wants/sshd.service                /usr/lib/systemd/system/sshd.service
