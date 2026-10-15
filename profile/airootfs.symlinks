@@ -21,3 +21,8 @@ etc/systemd/system/sysinit.target.wants/stateless-disable-swap.service /etc/syst
 etc/systemd/system/local-fs.target.wants/run-stateless.mount           /etc/systemd/system/run-stateless.mount
 etc/systemd/system/multi-user.target.wants/ollama.service              /etc/systemd/system/ollama.service
 etc/systemd/system/multi-user.target.wants/ollama-model-pull.service   /etc/systemd/system/ollama-model-pull.service
+
+# Consoles: tty1 = live Ollama log, tty2 = root shell, no login prompt on tty1
+etc/systemd/system/multi-user.target.wants/ollama-console.service      /etc/systemd/system/ollama-console.service
+etc/systemd/system/getty@tty1.service                                  /dev/null
+etc/systemd/system/getty.target.wants/getty@tty2.service               /usr/lib/systemd/system/getty@.service

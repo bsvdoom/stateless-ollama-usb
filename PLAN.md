@@ -56,27 +56,31 @@ target system has no Docker.
 ```
 PLAN.md
 build.sh                     # [--dev] → out/stateless-ollama-<date>[-dev].iso + size gate
-versions.env                 # ARCH_SNAPSHOT, OLLAMA_VERSION, OLLAMA_SHA256
+versions.env                 # ARCH_IMAGE, ARCH_SNAPSHOT, OLLAMA_VERSION/SHA256/PRUNE
 profile/                     # archiso profile (trimmed from "baseline")
   profiledef.sh  packages.x86_64  pacman.conf
+  airootfs.symlinks          # symlinks (unit enables, masks, localtime…) created by builder.sh
   efiboot/  syslinux/        # both carry the hardened cmdline
   airootfs/                  # replaces rootfs/
-    etc/hostname
+    etc/hostname  etc/motd  etc/vconsole.conf  etc/sysusers.d/ollama.conf
     etc/ollama/stateless.env
-    etc/nftables.conf
-    etc/systemd/network/20-wired.network
-    etc/systemd/journald.conf.d/volatile.conf
-    etc/systemd/resolved.conf.d/mdns.conf
+    etc/nftables.conf                                   (step 7)
+    etc/systemd/network/20-ethernet.network             (DHCP + mDNS, from baseline)
+    etc/systemd/resolved.conf.d/archiso.conf            (mDNS, from baseline)
+    etc/systemd/journald.conf.d/volatile.conf           (step 9)
+    etc/systemd/logind.conf.d/consoles.conf             (no auto-VTs)
     etc/systemd/system/{ollama,ollama-model-pull,ollama-console,stateless-disable-swap}.service
     etc/systemd/system/run-stateless.mount
-    etc/systemd/system/getty@tty1.service → masked; getty@tty2 autologin drop-in
-    etc/modprobe.d/stateless.conf
-    usr/local/sbin/{ollama-pull-model,stateless-preflight}
+    etc/systemd/system/getty@tty2.service.d/, serial-getty@ttyS0.service.d/  (autologin)
+    usr/local/sbin/{ollama-pull-model,ollama-console,stateless-preflight}
 dev/                         # gitignored; used only with --dev
   authorized_keys            # your public key(s)
   ssh_host_ed25519_key[.pub] # generated once → stable fingerprint across reboots
-tools/fetch-ollama.sh        # download → verify sha256 → prune → stage into airootfs
-tools/test-qemu.sh           # boot ISO in QEMU (UEFI + BIOS), port-forward 11434/22
+tools/builder.sh             # runs inside the build container (mkarchiso)
+tools/fetch-ollama.sh        # download → verify sha256 → prune → stage (cache/, not in git)
+tools/test-qemu.sh           # boot ISO in QEMU as USB stick (UEFI / BIOS / direct+serial)
+tools/qemu-ctl.py            # screenshot, keys, run commands / tests/guest/*.sh in the VM
+tests/guest/                 # per-step check scripts run inside the booted ISO
 ```
 
 Removed: `Dockerfile`, `.dockerignore`, `rootfs/etc/docker`,

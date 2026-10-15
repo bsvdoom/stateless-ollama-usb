@@ -1,0 +1,15 @@
+#!/bin/sh
+# Readable live Ollama log for tty1 (run by ollama-console.service).
+# Keeps: download/warm-up progress, Ollama's own INFO/WARN/ERROR lines, API requests
+# ([GIN] lines) and service start/stop/failure messages. Hides the model runner's
+# internal chatter. Unfiltered log: journalctl -u ollama -f
+printf '\n  Stateless Ollama - live log    (Alt+F2: root shell, full log: journalctl -u ollama -f)\n\n'
+
+journalctl --follow --boot --no-pager --no-hostname --output=short \
+    --unit=ollama.service --unit=ollama-model-pull.service |
+    grep --line-buffered -E 'ollama-pull-model\[|systemd\[1\]|level=(INFO|WARN|ERROR)|\[GIN\]' |
+    sed -u -E \
+        -e 's/^[A-Z][a-z]{2} [ 0-9]{2} //' \
+        -e 's/^([0-9:]{8}) ([a-z-]+)\[[0-9]+\]:/\1 \2:/' \
+        -e 's/time=[^ ]+ //' \
+        -e 's/ source=[^ ]+//'

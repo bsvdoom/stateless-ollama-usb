@@ -1,0 +1,7 @@
+
+  Stateless Ollama appliance - nothing here survives a reboot.
+
+  Alt+F1  live Ollama log          stateless-preflight   health check
+  ollama ps / ollama list          nvidia-smi / nvtop    GPU
+  journalctl -u ollama -f          free -h; df -h /run/stateless
+

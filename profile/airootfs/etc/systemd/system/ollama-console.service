@@ -1,0 +1,19 @@
+[Unit]
+Description=Live Ollama log on tty1 (download progress, model loading, API requests)
+After=systemd-journald.service systemd-user-sessions.service
+Conflicts=getty@tty1.service
+
+[Service]
+ExecStart=/usr/local/sbin/ollama-console
+StandardInput=null
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
