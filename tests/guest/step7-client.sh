@@ -11,10 +11,11 @@ sleep 3
 
 ping -c 2 -W 2 192.168.77.1 >/dev/null && ok "ping 192.168.77.1" || bad "ping fails"
 
-addr=$(resolvectl query -4 ollama-usb.local 2>&1)
-echo "$addr" | grep -q 192.168.77.1 && ok "mDNS: ollama-usb.local -> 192.168.77.1" || bad "mDNS lookup: $addr"
+target_host="${TARGET_HOST:-ollama-usb.local}"
+addr=$(resolvectl query -4 "$target_host" 2>&1)
+echo "$addr" | grep -q 192.168.77.1 && ok "mDNS: $target_host -> 192.168.77.1" || bad "mDNS lookup: $addr"
 
-v=$(curl -s --max-time 5 http://ollama-usb.local:11434/api/version) && ok "API by name: $v" || bad "API not reachable by name"
+v=$(curl -s --max-time 5 "http://$target_host:11434/api/version") && ok "API by name: $v" || bad "API not reachable by name"
 m=$(curl -s --max-time 5 http://192.168.77.1:11434/api/tags | jq -r '[.models[].name] | join(",")') && ok "models: ${m:-none}" || bad "api/tags failed"
 
 # A dropped port times out (curl exit 28); a port without firewall would be refused (exit 7).

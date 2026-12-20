@@ -22,7 +22,8 @@ for d in nvme ahci nouveau; do
   [ "$n" = 0 ] && ok "driver $d controls no device" || bad "driver $d controls $n device(s)"
 done
 
-[ "$(uname -n)" = ollama-usb ] && ok "hostname ollama-usb" || bad "hostname $(uname -n)"
+expected_host=$(cat /etc/hostname 2>/dev/null || echo ollama-usb)
+[ "$(uname -n)" = "$expected_host" ] && ok "hostname $expected_host" || bad "hostname $(uname -n) (expected $expected_host)"
 ok "time: $(date)"
 state=$(systemctl is-system-running)
 [ "$state" = running ] && ok "systemd: running" || { bad "systemd: $state"; systemctl --failed --no-legend; }

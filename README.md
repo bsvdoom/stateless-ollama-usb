@@ -32,6 +32,7 @@ runs in a pinned Arch Linux container and does not modify the host system.
   (`pull gpt-oss:20b: 42% 5.9/13.7 GB 115 MB/s ETA 1m3s`), model loading, and every
   API request (`[GIN] ... POST "/api/chat"`).
 - **Alt+F2:** root shell for local diagnostics. **Alt+F1:** return to the log.
+  (If booted with `console=ttyS0`, the serial console also provides a root shell.)
 - **The display turns off after 5 minutes without a keypress**; any key wakes it
   (the log continues running).
 
@@ -61,6 +62,7 @@ Rebuild the ISO after making changes.
 
 | Variable | Default | Description |
 |---|---|---|
+| `OLLAMA_HOSTNAME` | `ollama-usb` | Local mDNS hostname without `.local` (e.g. `ollama-stack-1` → `ollama-stack-1.local`) |
 | `OLLAMA_MODEL` | `gpt-oss:20b` | Model downloaded at boot |
 | `OLLAMA_WARMUP` | `1` | Load the model immediately after download (with a 1-token request) |
 | `OLLAMA_NUM_PREDICT` | `24000` | Default output limit; `-1` = unlimited |
@@ -69,6 +71,12 @@ Rebuild the ISO after making changes.
 | `OLLAMA_FLASH_ATTENTION` | `1` | Flash Attention |
 | `OLLAMA_NUM_PARALLEL` | `1` | Number of requests processed at once |
 | `OLLAMA_KEEP_ALIVE` | `120m` | Idle time before unloading the model from memory |
+
+**Override the hostname for a single build** (useful when running multiple USB nodes on the same LAN):
+
+```bash
+OLLAMA_HOSTNAME=ollama-stack-1 ./build.sh
+```
 
 **Use a different model for one boot:** in the boot menu (UEFI: `e`, BIOS: `Tab`),
 append `ollama.model=qwen3:8b` to the kernel command line.
@@ -173,3 +181,7 @@ on real hardware.
   GitHub release's `sha256sum.txt`), then run `./build.sh`.
 - **Arch packages (kernel, NVIDIA driver):** set `ARCH_SNAPSHOT` to a newer date
   (`YYYY/MM/DD`, from the Arch Linux Archive).
+
+## License
+
+[MIT](LICENSE)

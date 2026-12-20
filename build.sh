@@ -5,6 +5,7 @@
 #   --dev   adds SSH (key-only root login) from profile-dev/; needs dev/authorized_keys
 #           (your public key) or DEV_AUTHORIZED_KEYS=/path/to/keys. The SSH host key is
 #           generated once into dev/ so the fingerprint stays the same across builds.
+#   OLLAMA_HOSTNAME=ollama-stack-1 ./build.sh   overrides the mDNS hostname (default from stateless.env)
 # Output: out/stateless-ollama[-dev]-<date>-x86_64.iso
 set -euo pipefail
 
@@ -47,6 +48,7 @@ docker run --rm --privileged \
   -v "$ROOT/cache/pacman-pkg:/var/cache/pacman/pkg" \
   "${dev_mounts[@]}" \
   -e ARCH_SNAPSHOT -e OLLAMA_VERSION -e PROFILE="$PROFILE" -e DEV="$DEV" \
+  -e OLLAMA_HOSTNAME="${OLLAMA_HOSTNAME:-}" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   "$ARCH_IMAGE" bash /src/tools/builder.sh
 

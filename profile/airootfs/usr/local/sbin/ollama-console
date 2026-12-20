@@ -21,11 +21,12 @@ ROWS=${ROWS:-25} COLS=${COLS:-80}
 stty -F "$TTY" -echo 2>/dev/null || true
 
 header_text() {
-    local addrs urls="" a model state
+    local addrs urls="" a host model state
+    host=$(cat /etc/hostname 2>/dev/null || uname -n 2>/dev/null || echo ollama-usb)
     addrs=$(ip -4 -o addr show scope global 2>/dev/null | awk '{split($4, p, "/"); print p[1]}')
     for a in $addrs; do urls+="http://$a:11434  "; done
     [ -n "$urls" ] || urls="no network address yet  "
-    printf -v LINE1 ' Ollama API: %s(ollama-usb.local)   Alt+F2: shell' "$urls"
+    printf -v LINE1 ' Ollama API: %s(%s.local)   Alt+F2: shell' "$urls" "$host"
 
     model=$(curl -fs --max-time 2 http://127.0.0.1:11434/api/ps 2>/dev/null |
         jq -r '.models[0] // empty |

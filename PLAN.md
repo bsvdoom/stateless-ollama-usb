@@ -143,7 +143,7 @@ Each step ends with a check; the next step starts only when it passes.
     *Check:* `nvidia-smi` sees the RTX 5060; tty1 shows the 14 GB download; `ollama ps` shows
     GPU/CPU split; request from another LAN machine; 64K-context prompt runs; `free -h` peak recorded;
     reboot → model gone, internal disks never visible.
-12. **Docs** — rewrite `README.md` (Hungarian): build, flash, dev vs release, troubleshooting.
+12. **Docs** — rewrite `README.md`: build, flash, dev vs release, troubleshooting.
 
 ## Open risks
 

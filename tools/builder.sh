@@ -13,6 +13,21 @@ pacman -Syu --noconfirm --needed archiso grub
 rm -rf /tmp/profile /tmp/work
 cp -a "/src/$PROFILE" /tmp/profile
 
+# Configure local hostname for mDNS (<hostname>.local).
+# Precedence: OLLAMA_HOSTNAME env var > stateless.env > profile/airootfs/etc/hostname
+host_cfg="${OLLAMA_HOSTNAME:-}"
+if [ -z "$host_cfg" ] && [ -r /tmp/profile/airootfs/etc/ollama/stateless.env ]; then
+  host_cfg=$(sed -n 's/^OLLAMA_HOSTNAME=//p' /tmp/profile/airootfs/etc/ollama/stateless.env | tail -1)
+fi
+host_cfg="${host_cfg%.local}"
+if [ -n "$host_cfg" ]; then
+  [[ "$host_cfg" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] || {
+    echo "builder: invalid OLLAMA_HOSTNAME '$host_cfg' (use a single DNS label, e.g. ollama-stack-1)" >&2
+    exit 1
+  }
+  printf '%s\n' "$host_cfg" > /tmp/profile/airootfs/etc/hostname
+fi
+
 # Dev build: merge profile-dev/ and the SSH secrets mounted by build.sh at /devsecrets
 if [ "${DEV:-0}" = 1 ]; then
   cp -a /src/profile-dev/airootfs/. /tmp/profile/airootfs/

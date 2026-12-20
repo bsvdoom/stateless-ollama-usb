@@ -4,6 +4,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 fail=0
 
 for f in \
+  "$ROOT/profile/airootfs/usr/local/sbin/ollama-console" \
   "$ROOT/profile/airootfs/usr/local/sbin/ollama-pull-model" \
   "$ROOT/profile/airootfs/usr/local/sbin/stateless-preflight" \
   "$ROOT/build.sh" "$ROOT/tools/builder.sh" "$ROOT/tools/fetch-ollama.sh" "$ROOT/tools/test-qemu.sh"; do
