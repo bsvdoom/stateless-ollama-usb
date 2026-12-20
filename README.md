@@ -85,6 +85,11 @@ The RAM disk (`/run/stateless`) has an 18 GB upper limit. This is a cap, not
 preallocated memory. For a larger model, also increase the `size=` value in
 [`run-stateless.mount`](profile/airootfs/etc/systemd/system/run-stateless.mount).
 
+The default console keyboard layout is Hungarian (`KEYMAP=hu`). To change it
+(for example to `us`), edit
+[`profile/airootfs/etc/vconsole.conf`](profile/airootfs/etc/vconsole.conf)
+before rebuilding.
+
 ## Developer build with SSH
 
 ```bash
