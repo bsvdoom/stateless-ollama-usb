@@ -8,6 +8,26 @@ machine's internal drives.
 Target machine: Intel Core i5-9600F, NVIDIA RTX 5060 (8 GB), 32 GB RAM, and a
 USB drive of at least 4 GB. The ISO is about 1.8 GB.
 
+## Hardware requirements
+
+| Component | Minimum | Notes |
+|---|---|---|
+| CPU | 64-bit x86 (any modern x86_64 CPU) | The kernel is `linux-lts`; the OS itself runs headless, the CPU also serves the model layers that don't fit in VRAM |
+| RAM | **32 GB recommended** | The model (~13 GB) lives on a tmpfs RAM disk (`/run/stateless`, capped at 18 GB) plus the 64K KV cache. With less RAM the download may fail or the system may run out of memory; there is **no swap** and no disk fallback |
+| GPU | NVIDIA RTX 50xx (Blackwell), e.g. RTX 5060 8 GB | The Ollama package keeps only the CUDA v13 (Blackwell) backend. Other GPUs are not supported: without an NVIDIA 50xx card the model runs on CPU only (slow), and a non-Blackwell NVIDIA card may not initialize |
+| USB drive | ≥ 4 GB, stays plugged in | The root filesystem is a read-only image on the stick; the system does not copy itself into RAM |
+| Network | **Wired** Ethernet with DHCP and internet access | Required on every boot to download the model; Wi-Fi is not configured |
+| Boot / BIOS | UEFI or legacy BIOS; **Secure Boot must be disabled** | The NVIDIA kernel module is unsigned |
+| Internal disks | none required, and never visible | The `nvme` and `ahci` drivers are disabled in the kernel, so internal SSDs/HDDs are invisible to the system by design |
+
+Notes:
+
+- An x86_64 build host with Docker, `zstd`, `curl`, and ~10 GB of free disk space
+  is needed to **build** the ISO (inside a pinned Arch Linux container).
+- 8 GB of VRAM is not enough for the full 13 GB model: part of it always runs on
+  CPU (shown in the `ollama ps` split on tty1). With 64K context the GPU uses
+  about 7 GB of the 8 GB VRAM.
+
 ## Quick start
 
 ```bash
